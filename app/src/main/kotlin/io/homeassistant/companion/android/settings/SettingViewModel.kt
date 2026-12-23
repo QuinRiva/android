@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
-import io.homeassistant.companion.android.BuildConfig
 import io.homeassistant.companion.android.database.settings.SensorUpdateFrequencySetting
 import io.homeassistant.companion.android.database.settings.Setting
 import io.homeassistant.companion.android.database.settings.SettingsDao
@@ -22,8 +21,8 @@ class SettingViewModel @Inject constructor(private val settingsDao: SettingsDao,
 
     companion object {
         val DEFAULT_UPDATE_FREQUENCY = SensorUpdateFrequencySetting.NORMAL
-        val DEFAULT_WEBSOCKET_SETTING =
-            if (BuildConfig.FLAVOR == "full") WebsocketSetting.NEVER else WebsocketSetting.ALWAYS
+        // House build: this copy takes no notifications, so it holds no connection open for them
+        val DEFAULT_WEBSOCKET_SETTING = WebsocketSetting.NEVER
     }
 
     suspend fun getSetting(id: Int): Setting {
