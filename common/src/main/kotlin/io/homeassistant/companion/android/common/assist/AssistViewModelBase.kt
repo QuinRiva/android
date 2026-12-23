@@ -18,8 +18,10 @@ import io.homeassistant.companion.android.common.data.websocket.impl.entities.As
 import io.homeassistant.companion.android.common.data.websocket.impl.entities.AssistPipelineSttEnd
 import io.homeassistant.companion.android.common.data.websocket.impl.entities.AssistPipelineTtsEnd
 import io.homeassistant.companion.android.common.util.AudioUrlPlayer
+import io.homeassistant.companion.android.common.util.BluetoothVoiceRoute
 import io.homeassistant.companion.android.common.util.PlaybackState
 import io.homeassistant.companion.android.common.util.VOICE_SAMPLE_RATE
+import io.homeassistant.companion.android.common.util.VoiceSessionRecord
 import io.homeassistant.companion.android.common.util.toAudioBytes
 import io.homeassistant.companion.android.util.UrlUtil
 import java.util.concurrent.atomic.AtomicBoolean
@@ -185,10 +187,12 @@ abstract class AssistViewModelBase(
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to start assist pipeline")
+                VoiceSessionRecord.set("error", "pipeline_not_started", once = true)
                 null
             }
 
             flow?.collect { event ->
+                recordStage(event.type, event.data)
                 when (event.type) {
                     AssistPipelineEventType.RUN_START -> {
                         handleRunStart(
@@ -235,7 +239,18 @@ abstract class AssistViewModelBase(
             // A run that ended cancelled this job, so getting here means the pipeline could not be
             // started, or its connection was lost before it ended
             ensureActive()
+            VoiceSessionRecord.set("error", "connection_lost", once = true)
             onEvent(AssistEvent.Message.Output(app.getString(R.string.assist_error)))
+        }
+    }
+
+    /** House build: the last pipeline stage reached, and its error code, go in the session record. */
+    private fun recordStage(type: String, data: Any?) {
+        val error = data as? AssistPipelineError
+        when {
+            type == AssistPipelineEventType.INTENT_PROGRESS -> Unit
+            type != AssistPipelineEventType.ERROR -> VoiceSessionRecord.set("stage", type)
+            error != null && !error.isDuplicatedWakeWord -> VoiceSessionRecord.set("error", error.code ?: "unknown")
         }
     }
 
@@ -370,9 +385,12 @@ abstract class AssistViewModelBase(
         }
 
         producerJob = viewModelScope.launch(audioDispatcher) {
+            // A Bluetooth hands-free device that started the session must be listening before the chime
+            BluetoothVoiceRoute.awaitReady()
             beforeRecording()
             audioStrategy.audioData.catch {
                 Timber.e(it, "Error collecting audio data")
+                VoiceSessionRecord.set("recorder_error", it::class.simpleName ?: "error", once = true)
                 reportError(it)
             }.collect { samples ->
                 audioChannel.send(samples.toAudioBytes())
@@ -388,7 +406,10 @@ abstract class AssistViewModelBase(
             val handlerId = sttReadyDeferred.await()
             try {
                 for (data in audioChannel) {
-                    serverManager.webSocketRepository(serverId).sendVoiceData(handlerId, audioChannel.drainInto(data))
+                    val frame = audioChannel.drainInto(data)
+                    if (serverManager.webSocketRepository(serverId).sendVoiceData(handlerId, frame)) {
+                        VoiceSessionRecord.addAudio(frame.size)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e

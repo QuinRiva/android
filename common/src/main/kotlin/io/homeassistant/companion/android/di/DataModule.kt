@@ -48,6 +48,12 @@ import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import okhttp3.OkHttpClient
 
+/**
+ * House build: appended to the device id the app registers with, so this copy can never match the
+ * registration of another Home Assistant app on the same phone, whatever its signing key.
+ */
+private const val HOUSE_DEVICE_ID_SUFFIX = "-earbuds"
+
 @Module
 @InstallIn(SingletonComponent::class)
 internal abstract class DataModule {
@@ -145,7 +151,7 @@ internal abstract class DataModule {
         fun provideDeviceId(@ApplicationContext appContext: Context): String = Settings.Secure.getString(
             appContext.contentResolver,
             Settings.Secure.ANDROID_ID,
-        )
+        ) + HOUSE_DEVICE_ID_SUFFIX
 
         @Provides
         @NamedInstallId

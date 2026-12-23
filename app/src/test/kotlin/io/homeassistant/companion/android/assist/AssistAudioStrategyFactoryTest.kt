@@ -8,13 +8,19 @@ import io.homeassistant.companion.android.assist.service.WakeWordListeningUseCas
 import io.homeassistant.companion.android.assist.wakeword.WakeWordListenerFactory
 import io.homeassistant.companion.android.assist.wakeword.WakeWordListenerStopReason
 import io.homeassistant.companion.android.common.assist.DefaultAssistAudioStrategy
+import io.homeassistant.companion.android.common.util.BluetoothVoiceRoute
 import io.homeassistant.companion.android.common.util.VoiceAudioRecorder
 import io.homeassistant.companion.android.settings.assist.AssistConfigManager
 import io.homeassistant.companion.android.util.microWakeWordModelConfigs
+import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.slot
+import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -51,6 +57,30 @@ class AssistAudioStrategyFactoryTest {
         val strategy = factory.create(context = context, wakeWordPhrase = null)
 
         assertInstanceOf(DefaultAssistAudioStrategy::class.java, strategy)
+    }
+
+    @Test
+    fun `Given the voice screen's strategy When it requests and abandons focus Then the Bluetooth voice route is acquired and told capture stopped`() {
+        mockkObject(BluetoothVoiceRoute)
+        try {
+            every { BluetoothVoiceRoute.acquire(any()) } just Runs
+            every { BluetoothVoiceRoute.captureStopped() } just Runs
+            val appContext = mockk<Context>(relaxed = true)
+            val screenContext = mockk<Context>(relaxed = true) {
+                every { applicationContext } returns appContext
+                every { getSystemService(AudioManager::class.java) } returns null
+                every { getSystemService(any<String>()) } returns null
+            }
+            val strategy = factory.create(context = screenContext, wakeWordPhrase = null)
+
+            strategy.requestFocus()
+            strategy.abandonFocus()
+
+            verify(exactly = 1) { BluetoothVoiceRoute.acquire(appContext) }
+            verify(exactly = 1) { BluetoothVoiceRoute.captureStopped() }
+        } finally {
+            unmockkObject(BluetoothVoiceRoute)
+        }
     }
 
     @Test

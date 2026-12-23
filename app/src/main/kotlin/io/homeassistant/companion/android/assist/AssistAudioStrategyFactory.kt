@@ -52,6 +52,7 @@ class AssistAudioStrategyFactory @Inject constructor(
         DefaultAssistAudioStrategy(
             voiceAudioRecorder = voiceAudioRecorder,
             audioManager = context.getSystemService(),
+            context = context.applicationContext,
         )
     }
 }

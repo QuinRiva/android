@@ -8,7 +8,9 @@ import androidx.annotation.VisibleForTesting
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.homeassistant.companion.android.common.R
 import io.homeassistant.companion.android.common.data.prefs.PrefsRepository
+import io.homeassistant.companion.android.common.util.BluetoothVoiceRoute
 import io.homeassistant.companion.android.common.util.SdkVersion
+import io.homeassistant.companion.android.common.util.VoiceSessionRecord
 import java.io.IOException
 import javax.inject.Inject
 import kotlin.coroutines.resume
@@ -55,15 +57,20 @@ class AssistChimeUseCase @VisibleForTesting constructor(
      * Plays the listening chime if it is enabled in the Assist settings and suspends until it has finished.
      */
     suspend fun playListeningChimeIfEnabled() {
-        if (!prefsRepository.isAssistListeningChimeEnabled()) return
-        withTimeoutOrNull(CHIME_TIMEOUT) { playChime() }
-            ?: Timber.w("Listening chime did not finish within $CHIME_TIMEOUT")
+        if (!prefsRepository.isAssistListeningChimeEnabled()) {
+            VoiceSessionRecord.set("chime", "off")
+            return
+        }
+        val played = withTimeoutOrNull(CHIME_TIMEOUT) { playChime() }
+        if (played == null) Timber.w("Listening chime did not finish within $CHIME_TIMEOUT")
+        VoiceSessionRecord.set("chime", if (played == true) "played" else "failed")
     }
 
-    private suspend fun playChime() {
+    /** Returns whether the chime played to its end. */
+    private suspend fun playChime(): Boolean {
         val player = createPlayer()
         try {
-            if (player.prepareChime()) player.awaitPlayback()
+            return player.prepareChime() && player.awaitPlayback()
         } finally {
             player.release()
         }
@@ -85,37 +92,39 @@ class AssistChimeUseCase @VisibleForTesting constructor(
         }
     }
 
-    private suspend fun MediaPlayer.awaitPlayback() {
-        suspendCancellableCoroutine { continuation ->
-            fun resumeOnce() {
-                if (continuation.isActive) continuation.resume(Unit)
-            }
-            setOnCompletionListener { resumeOnce() }
-            setOnErrorListener { _, what, extra ->
-                Timber.w("Failed to play the listening chime (what=$what, extra=$extra)")
-                resumeOnce()
-                true
-            }
-            try {
-                start()
-            } catch (e: IllegalStateException) {
-                Timber.w(e, "Failed to start the listening chime")
-                resumeOnce()
-            }
+    private suspend fun MediaPlayer.awaitPlayback(): Boolean = suspendCancellableCoroutine { continuation ->
+        fun resumeOnce(played: Boolean) {
+            if (continuation.isActive) continuation.resume(played)
+        }
+        setOnCompletionListener { resumeOnce(true) }
+        setOnErrorListener { _, what, extra ->
+            Timber.w("Failed to play the listening chime (what=$what, extra=$extra)")
+            resumeOnce(false)
+            true
+        }
+        try {
+            VoiceSessionRecord.markMs("chime_ms")
+            start()
+        } catch (e: IllegalStateException) {
+            Timber.w(e, "Failed to start the listening chime")
+            resumeOnce(false)
         }
     }
 }
 
 /**
  * Same usage as the Assist voice responses (see AudioUrlPlayer), so the chime follows the assistant
- * volume. [AudioAttributes.USAGE_ASSISTANT] requires API 26, older versions fall back to a sonification usage.
+ * volume, or the call volume when the session is routed through a Bluetooth hands-free device
+ * ([BluetoothVoiceRoute.routed]). [AudioAttributes.USAGE_ASSISTANT] requires API 26, older versions
+ * fall back to a sonification usage.
  */
 private fun listeningChimeAudioAttributes(): AudioAttributes = AudioAttributes.Builder()
     .setUsage(
-        if (SdkVersion.isAtLeast(Build.VERSION_CODES.O)) {
-            AudioAttributes.USAGE_ASSISTANT
-        } else {
-            AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
+        when {
+            // Call audio is the only audio a Bluetooth hands-free device plays
+            BluetoothVoiceRoute.routed -> AudioAttributes.USAGE_VOICE_COMMUNICATION
+            SdkVersion.isAtLeast(Build.VERSION_CODES.O) -> AudioAttributes.USAGE_ASSISTANT
+            else -> AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
         },
     )
     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)

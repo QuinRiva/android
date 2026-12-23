@@ -69,6 +69,9 @@ abstract class AppSensorModule {
     @Binds @IntoSet
     abstract fun bindLocationSensorManager(impl: LocationSensorManager): SensorManager
 
+    @Binds @IntoSet
+    abstract fun bindVoiceSessionSensorManager(impl: VoiceSessionSensorManager): SensorManager
+
     companion object {
         @Provides
         @ElementsIntoSet

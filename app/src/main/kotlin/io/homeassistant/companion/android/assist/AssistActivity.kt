@@ -18,12 +18,16 @@ import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.withCreationCallback
 import io.homeassistant.companion.android.BaseActivity
+import io.homeassistant.companion.android.BuildConfig
 import io.homeassistant.companion.android.assist.service.WakeWordListeningUseCase
 import io.homeassistant.companion.android.assist.ui.AssistSheet
 import io.homeassistant.companion.android.common.assist.AssistViewModelBase
 import io.homeassistant.companion.android.common.compose.theme.HATheme
+import io.homeassistant.companion.android.common.data.prefs.PrefsRepository
 import io.homeassistant.companion.android.common.data.servers.ServerManager
+import io.homeassistant.companion.android.common.util.BluetoothVoiceRoute
 import io.homeassistant.companion.android.common.util.SdkVersion
+import io.homeassistant.companion.android.common.util.VoiceSessionRecord
 import io.homeassistant.companion.android.frontend.navigation.FrontendTarget
 import io.homeassistant.companion.android.launch.LaunchActivity
 import io.homeassistant.companion.android.launch.intentLaunchWithNavigateTo
@@ -42,6 +46,9 @@ class AssistActivity : BaseActivity() {
 
     @Inject
     lateinit var wakeWordListeningUseCase: WakeWordListeningUseCase
+
+    @Inject
+    lateinit var prefsRepository: PrefsRepository
 
     private val wakeWordPhrase: String? by lazy {
         intent.getStringExtra(EXTRA_FROM_WAKE_WORD_PHRASE)
@@ -94,6 +101,8 @@ class AssistActivity : BaseActivity() {
         updateShowWhenLocked()
 
         if (savedInstanceState == null) {
+            intent.updateBluetoothVoiceRoute()
+            startSessionRecord(intent)
             lifecycleScope.launch {
                 if (!viewModel.isRegistered()) {
                     startActivity(Intent(this@AssistActivity, LaunchActivity::class.java))
@@ -129,6 +138,7 @@ class AssistActivity : BaseActivity() {
 
         setContent {
             if (viewModel.shouldFinish) {
+                VoiceSessionRecord.set("closed_by", "auto", once = true)
                 finish()
                 return@setContent
             }
@@ -164,7 +174,10 @@ class AssistActivity : BaseActivity() {
                     onChangeInput = viewModel::onChangeInput,
                     onTextInput = viewModel::onTextInput,
                     onMicrophoneInput = { viewModel.onMicrophoneInput(AssistTrigger.ScreenUi) },
-                    onHide = { finish() },
+                    onHide = {
+                        VoiceSessionRecord.set("closed_by", "hidden", once = true)
+                        finish()
+                    },
                 )
             }
         }
@@ -179,6 +192,7 @@ class AssistActivity : BaseActivity() {
 
     override fun onPause() {
         super.onPause()
+        VoiceSessionRecord.markMs("paused_ms", once = true)
         viewModel.onPause()
     }
 
@@ -190,6 +204,7 @@ class AssistActivity : BaseActivity() {
         // Keep the activity while the microphone permission is still being requested, since that
         // dialog also stops it.
         if (!isChangingConfigurations && !isFinishing && hasRecordingPermission()) {
+            VoiceSessionRecord.set("closed_by", "screen_left", once = true)
             finish()
         }
     }
@@ -197,6 +212,10 @@ class AssistActivity : BaseActivity() {
     override fun onDestroy() {
         super.onDestroy()
         viewModel.onDestroy()
+        if (!isChangingConfigurations) {
+            VoiceSessionRecord.set("closed_by", "destroyed", once = true)
+            VoiceSessionRecord.publish()
+        }
         // This is a safety net: if the listener did not properly start, we still want to
         // resume.
         wakeWordListeningUseCase.resumeListening()
@@ -205,6 +224,8 @@ class AssistActivity : BaseActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         this.intent = intent
+        intent.updateBluetoothVoiceRoute()
+        startSessionRecord(intent)
 
         val isLocked = getSystemService<KeyguardManager>()?.isKeyguardLocked ?: false
         viewModel.onNewIntent(intent, contextIsLocked == isLocked, getLaunchTrigger())
@@ -234,6 +255,18 @@ class AssistActivity : BaseActivity() {
         }
     }
 
+    /** House build: starts the record the "Last voice session" sensor reports. */
+    private fun startSessionRecord(intent: Intent) {
+        VoiceSessionRecord.start(
+            context = this,
+            build = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            action = intent.action,
+            locked = getSystemService<KeyguardManager>()?.isKeyguardLocked ?: false,
+            armed = BluetoothVoiceRoute.armed,
+        )
+        lifecycleScope.launch { VoiceSessionRecord.set("wake_word", prefsRepository.isWakeWordEnabled()) }
+    }
+
     private fun getLaunchTrigger(): AssistTrigger {
         val wakeWordPhrase = intent.getStringExtra(EXTRA_FROM_WAKE_WORD_PHRASE)
         return when {
@@ -253,3 +286,11 @@ class AssistActivity : BaseActivity() {
  */
 internal fun Intent.isSystemAssistantLaunch(): Boolean =
     getBooleanExtra(EXTRA_FROM_SYSTEM_ASSISTANT, false) || action in SYSTEM_ASSISTANT_ACTIONS
+
+/**
+ * Arms [BluetoothVoiceRoute] when a Bluetooth hands-free device opened Assist (`ACTION_VOICE_COMMAND`)
+ * and disarms it for any other launch, so only those sessions are routed through the device.
+ */
+internal fun Intent.updateBluetoothVoiceRoute() {
+    if (action == Intent.ACTION_VOICE_COMMAND) BluetoothVoiceRoute.arm() else BluetoothVoiceRoute.disarm()
+}

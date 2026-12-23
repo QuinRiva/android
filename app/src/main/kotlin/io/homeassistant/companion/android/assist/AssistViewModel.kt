@@ -23,6 +23,7 @@ import io.homeassistant.companion.android.common.assist.AssistViewModelBase
 import io.homeassistant.companion.android.common.data.servers.ServerManager
 import io.homeassistant.companion.android.common.data.websocket.impl.entities.AssistPipelineResponse
 import io.homeassistant.companion.android.common.util.AudioUrlPlayer
+import io.homeassistant.companion.android.common.util.BluetoothVoiceRoute
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -34,6 +35,9 @@ import timber.log.Timber
 
 @VisibleForTesting
 internal val CLOSE_INACTIVE = 30.seconds
+
+/** Shorter close delay after a session a Bluetooth headset or watch started: the phone is not in hand. */
+internal val CLOSE_INACTIVE_HEADSET = 5.seconds
 
 /**
  * What started the Assist interaction.
@@ -249,18 +253,20 @@ class AssistViewModel internal constructor(
     }
 
     /**
-     * Restarts the inactivity timer that closes the Assist dialog after [CLOSE_INACTIVE].
+     * Restarts the inactivity timer that closes the Assist dialog after [CLOSE_INACTIVE], or after
+     * [CLOSE_INACTIVE_HEADSET] when a Bluetooth hands-free device opened it.
      *
      * The timer only runs when the input mode is [AssistInputMode.VOICE_INACTIVE],
      * TTS audio is not currently playing, and the last conversation message is not a
      * placeholder (assistant finished processing).
      *
-     * Disabled for non wake word sessions to avoid auto-closing the dialog while the user
-     * is interacting with hands.
+     * Only runs for wake word sessions and sessions a Bluetooth hands-free device started, to avoid
+     * auto-closing the dialog while the user is interacting with hands.
      */
     private fun restartInactivityTimer() {
         inactivityTimerJob?.cancel()
-        if (sessionTrigger !is AssistTrigger.WakeWord) return
+        val fromHeadset = sessionTrigger is AssistTrigger.SystemAssistant && BluetoothVoiceRoute.armed
+        if (sessionTrigger !is AssistTrigger.WakeWord && !fromHeadset) return
         fun isInactive(): Boolean {
             val shouldRun = when (inputMode) {
                 AssistInputMode.VOICE_INACTIVE -> true
@@ -280,7 +286,7 @@ class AssistViewModel internal constructor(
         if (!isInactive()) return
 
         inactivityTimerJob = viewModelScope.launch {
-            delay(CLOSE_INACTIVE)
+            delay(if (fromHeadset) CLOSE_INACTIVE_HEADSET else CLOSE_INACTIVE)
             if (isInactive()) {
                 shouldFinish = true
             } else {
@@ -435,13 +441,17 @@ class AssistViewModel internal constructor(
      * @param proactive true if proactive, null if not important, false if not
      */
     fun onMicrophoneInput(trigger: AssistTrigger, proactive: Boolean? = false) {
+        val stopsRecording = inputMode == AssistInputMode.VOICE_ACTIVE && proactive == false
+        // Someone starts a new recording on the phone: use the phone even if a Bluetooth device opened
+        // the dialog. Stopping a headset recording keeps the route, so its reply still reaches the device.
+        if (trigger == AssistTrigger.ScreenUi && !stopsRecording) BluetoothVoiceRoute.disarm()
         if (!hasPermission) {
             pendingPermissionTrigger = trigger
             requestPermission?.let { it() }
             return
         }
 
-        if (inputMode == AssistInputMode.VOICE_ACTIVE && proactive == false) {
+        if (stopsRecording) {
             stopRecording()
             return
         }

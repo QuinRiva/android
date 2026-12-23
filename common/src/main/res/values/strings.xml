@@ -1211,6 +1211,9 @@
     <string name="sensor_name_tonal_palette_sensor">Tonal palette</string>
     <string name="sensor_description_tonal_palette_sensor">The name of the dynamic color palette theme currently in use</string>
     <string name="sensor_name_dynamic_color">Dynamic color</string>
+    <string name="sensor_name_last_voice_session">Last voice session</string>
+    <string name="sensor_description_last_voice_session">How the last voice session went: whether it listened and answered through a Bluetooth headset or the phone, with its timings. Holds no words or sound.</string>
+    <string name="sensor_name_voice_session">Voice sessions</string>
     <string name="sensor_name_foldable">Foldable sensors</string>
     <string name="sensor_description_hinge_status">Whether the foldable device is closed, partially open or fully open.</string>
     <string name="basic_sensor_name_screen_brightness">Screen brightness</string>
