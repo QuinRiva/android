@@ -1,6 +1,5 @@
 package io.homeassistant.companion.android.onboarding.nameyourdevice
 
-import android.os.Build
 import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.SavedStateHandle
@@ -59,7 +58,8 @@ internal class NameYourDeviceViewModel @VisibleForTesting constructor(
     private val serverRegistrationRepository: ServerRegistrationRepository,
     private val appVersion: AppVersion,
     private val messagingTokenProvider: MessagingTokenProvider,
-    defaultName: String = Build.MODEL,
+    // House build: not the phone's model name, so this copy never takes notify.mobile_app_<phone>
+    defaultName: String = "Earbud voice",
 ) : ViewModel() {
 
     @Inject
