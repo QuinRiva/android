@@ -76,8 +76,10 @@ object BluetoothVoiceRoute {
     private val releaseRunnable = Runnable { release(releaseReason) }
 
     private var audioManager: AudioManager? = null
+
     @SuppressLint("StaticFieldLeak") // It holds the application context only
     private var headsetSession: HeadsetVoiceSession? = null
+
     private var communicationDeviceSet = false
     private var captureDone = false
     private var decided = CompletableDeferred<Unit>().apply { complete(Unit) }
