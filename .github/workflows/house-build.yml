@@ -71,7 +71,9 @@ jobs:
           code=$(sed -n "s/^package: .* versionCode='\([^']*\)'.*/\1/p" <<<"$badging")
           version=$(sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p" <<<"$badging")
           label=$(sed -n "s/^application-label:'\([^']*\)'.*/\1/p" <<<"$badging")
-          cert=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          certs=$("$tools/apksigner" verify --print-certs "$apk" 2>/dev/null)
+          grep 'certificate' <<<"$certs"
+          cert=$(grep -m1 'certificate SHA-256 digest:' <<<"$certs" | sed 's/.*digest: //')
           echo "Application id: $id"
           echo "Name:           $label"
           echo "Version:        $version (code $code)"

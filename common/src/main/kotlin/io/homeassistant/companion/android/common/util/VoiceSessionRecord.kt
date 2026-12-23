@@ -92,7 +92,7 @@ object VoiceSessionRecord {
 
     private val lock = Any()
     private var appContext: Context? = null
-    private var current: MutableMap<String, Any>? = null
+    private var current: Map<String, Any>? = null
     private var startedAt = 0L
     private var audioBytes = 0L
 
@@ -118,15 +118,15 @@ object VoiceSessionRecord {
             appContext = app
             startedAt = SystemClock.elapsedRealtime()
             audioBytes = 0
-            current = blank().apply {
-                this["build"] = build
-                this["session"] = session
-                this["at"] = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
-                this["action"] = action.orEmpty()
-                this["locked"] = locked
-                this["armed"] = armed
-                this["bt_permission"] = btPermission
-            }
+            current = blank() + mapOf(
+                "build" to build,
+                "session" to session,
+                "at" to SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date()),
+                "action" to action.orEmpty(),
+                "locked" to locked,
+                "armed" to armed,
+                "bt_permission" to btPermission,
+            )
         }
     }
 
@@ -137,7 +137,7 @@ object VoiceSessionRecord {
     fun set(name: String, value: Any, once: Boolean = false) {
         synchronized(lock) {
             val session = current ?: return
-            if (!once || session[name] == "" || session[name] == false) session[name] = value
+            if (!once || session[name] == "" || session[name] == false) current = session + (name to value)
         }
     }
 
@@ -151,7 +151,7 @@ object VoiceSessionRecord {
         synchronized(lock) {
             val session = current ?: return
             audioBytes += bytes
-            session["audio_ms"] = audioBytes * MS_PER_SECOND / BYTES_PER_SAMPLE / sampleRate
+            current = session + ("audio_ms" to audioBytes * MS_PER_SECOND / BYTES_PER_SAMPLE / sampleRate)
         }
     }
 
@@ -195,14 +195,14 @@ object VoiceSessionRecord {
 
     /** A session with every attribute at its "not reached" value. */
     @VisibleForTesting
-    fun blank(): MutableMap<String, Any> = ATTRIBUTES.associateWith<String, Any> {
+    fun blank(): Map<String, Any> = ATTRIBUTES.associateWith<String, Any> {
         when (it) {
             in FLAGS -> false
             "devices" -> emptyList<String>()
             "reply" -> "none"
             else -> ""
         }
-    }.toMutableMap()
+    }
 
     @VisibleForTesting
     fun reset() {
@@ -213,8 +213,8 @@ object VoiceSessionRecord {
     }
 }
 
-/** A call-audio device as the session record lists it: `type:name`. */
-fun AudioDeviceInfo.recordName(): String = "${typeName(type)}:$productName"
+/** A call-audio device as the session record lists it: its type constant, then its name. */
+fun AudioDeviceInfo.recordName(): String = "${typeName(type)} $productName"
 
 private fun readHistory(prefs: SharedPreferences): List<String> = runCatching {
     Json.parseToJsonElement(prefs.getString(KEY_PREVIOUS, null) ?: "[]").jsonArray.map { it.jsonPrimitive.content }
@@ -246,13 +246,13 @@ private fun sessionFromJson(json: String): Map<String, Any> {
 
 @SuppressLint("InlinedApi") // Only the values of the constants are compared
 private fun typeName(type: Int): String = when (type) {
-    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "bluetooth_sco"
-    AudioDeviceInfo.TYPE_BLE_HEADSET -> "ble_headset"
-    AudioDeviceInfo.TYPE_BLE_SPEAKER -> "ble_speaker"
-    AudioDeviceInfo.TYPE_HEARING_AID -> "hearing_aid"
-    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "builtin_earpiece"
-    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "builtin_speaker"
-    AudioDeviceInfo.TYPE_WIRED_HEADSET -> "wired_headset"
-    AudioDeviceInfo.TYPE_USB_HEADSET -> "usb_headset"
-    else -> "type_$type"
+    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "TYPE_BLUETOOTH_SCO"
+    AudioDeviceInfo.TYPE_BLE_HEADSET -> "TYPE_BLE_HEADSET"
+    AudioDeviceInfo.TYPE_BLE_SPEAKER -> "TYPE_BLE_SPEAKER"
+    AudioDeviceInfo.TYPE_HEARING_AID -> "TYPE_HEARING_AID"
+    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "TYPE_BUILTIN_EARPIECE"
+    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "TYPE_BUILTIN_SPEAKER"
+    AudioDeviceInfo.TYPE_WIRED_HEADSET -> "TYPE_WIRED_HEADSET"
+    AudioDeviceInfo.TYPE_USB_HEADSET -> "TYPE_USB_HEADSET"
+    else -> "TYPE_$type"
 }

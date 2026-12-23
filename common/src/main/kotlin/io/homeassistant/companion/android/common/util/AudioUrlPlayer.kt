@@ -86,7 +86,7 @@ class AudioUrlPlayer @VisibleForTesting constructor(
             // A reply player can be created before the Bluetooth route is decided; its audio type depends on it
             if (isAssistant) BluetoothVoiceRoute.awaitDecision()
             if (!canPlayMusic(isAssistant)) {
-                if (isAssistant) VoiceSessionRecord.set("reply", "blocked_by_volume")
+                if (isAssistant) VoiceSessionRecord.set("reply", "blocked_volume")
                 close()
                 return@callbackFlow
             }

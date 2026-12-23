@@ -61,6 +61,7 @@ class WebsocketManager(appContext: Context, workerParams: WorkerParameters) :
         private const val SOURCE = "Websocket"
         private const val NOTIFICATION_ID = 65423
         private const val NOTIFICATION_RESTRICTED_ID = 65424
+
         // House build: matches SettingViewModel.DEFAULT_WEBSOCKET_SETTING, never by default
         private val DEFAULT_WEBSOCKET_SETTING = WebsocketSetting.NEVER
         private val ACTION_EXTRA_KEYS = listOf("uri", "behavior", "authenticationRequired")

@@ -128,7 +128,7 @@ object BluetoothVoiceRoute {
         }
         val sco = if (armed && am != null && SdkVersion.isAtLeast(Build.VERSION_CODES.S)) am.scoDevice() else null
         if (sco == null) return
-        VoiceSessionRecord.set("chosen", sco.productName.toString())
+        VoiceSessionRecord.set("chosen", sco.recordName())
         audioManager = am
         captureDone = false
         decided = CompletableDeferred()
@@ -300,21 +300,22 @@ private class HeadsetVoiceSession(private val context: Context, private val addr
 
     /** Returns whether the device's audio link came up; false when it did not take the session. */
     suspend fun awaitLink(): Boolean {
-        while (pending || started || retryPending) {
-            if (started && isAudioConnected()) return true
-            if (retryPending) {
+        var linked = false
+        while (!linked && (pending || started || retryPending)) {
+            if (started && isAudioConnected()) {
+                linked = true
+            } else if (retryPending) {
                 delay(RETRY_DELAY)
                 retryPending = false
                 VoiceSessionRecord.set("retried", true)
                 val hs = headset
                 val dev = device
-                if (closed || hs == null || dev == null) return false
-                answer(hs, dev)
-                continue
+                if (!closed && hs != null && dev != null) answer(hs, dev)
+            } else {
+                delay(POLL_INTERVAL)
             }
-            delay(POLL_INTERVAL)
         }
-        return false
+        return linked
     }
 
     fun close() {

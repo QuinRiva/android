@@ -130,7 +130,7 @@ class VoiceSessionRecordTest {
 
     @Test
     fun `Given routed with no reply or not routed when deciding the outcome then it says so`() {
-        val answered = VoiceSessionRecord.blank().apply { this["stage"] = "run-end" }
+        val answered = VoiceSessionRecord.blank() + ("stage" to "run-end")
 
         assertEquals("phone", VoiceSessionRecord.outcome(answered))
         assertEquals("earbuds_no_reply", VoiceSessionRecord.outcome(answered + ("routed" to true)))

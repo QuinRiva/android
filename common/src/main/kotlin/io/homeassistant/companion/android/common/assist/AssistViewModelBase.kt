@@ -187,9 +187,9 @@ abstract class AssistViewModelBase(
                 throw e
             } catch (e: Exception) {
                 Timber.e(e, "Failed to start assist pipeline")
+                VoiceSessionRecord.set("error", "pipeline_not_started", once = true)
                 null
             }
-            if (flow == null) VoiceSessionRecord.set("error", "pipeline_not_started", once = true)
 
             flow?.collect { event ->
                 recordStage(event.type, event.data)

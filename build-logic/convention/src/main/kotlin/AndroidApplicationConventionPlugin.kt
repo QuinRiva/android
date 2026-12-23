@@ -84,9 +84,8 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                         isJniDebuggable = false
                         signingConfig = signingConfigs.getByName("release")
                         // House build: an application id of our own, so it installs beside the store apps
-                        project.findProperty("houseReleaseIdSuffix")?.toString()?.takeIf { it.isNotBlank() }?.let {
-                            applicationIdSuffix = it
-                        }
+                        val houseSuffix = project.findProperty("houseReleaseIdSuffix")?.toString().orEmpty()
+                        if (houseSuffix.isNotBlank()) applicationIdSuffix = houseSuffix
                     }
                 }
 

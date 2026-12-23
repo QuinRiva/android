@@ -258,7 +258,7 @@ private class RecordingSession {
 private fun createVoiceAudioRecord(): AudioRecord {
     // VOICE_COMMUNICATION follows the communication device, a Bluetooth hands-free device when routed
     val source = if (BluetoothVoiceRoute.routed) AudioSource.VOICE_COMMUNICATION else VOICE_AUDIO_SOURCE
-    VoiceSessionRecord.set("source", if (source == AudioSource.VOICE_COMMUNICATION) "voice_communication" else "mic")
+    VoiceSessionRecord.set("source", if (source == AudioSource.VOICE_COMMUNICATION) "VOICE_COMMUNICATION" else "MIC")
     try {
         val recorder = createAudioRecord(sampleRate = VOICE_SAMPLE_RATE, chunkSize = READ_CHUNK_SIZE, source = source)
         if (recorder.state == AudioRecord.STATE_INITIALIZED) return recorder

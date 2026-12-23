@@ -21,6 +21,7 @@ class SettingViewModel @Inject constructor(private val settingsDao: SettingsDao,
 
     companion object {
         val DEFAULT_UPDATE_FREQUENCY = SensorUpdateFrequencySetting.NORMAL
+
         // House build: this copy takes no notifications, so it holds no connection open for them
         val DEFAULT_WEBSOCKET_SETTING = WebsocketSetting.NEVER
     }

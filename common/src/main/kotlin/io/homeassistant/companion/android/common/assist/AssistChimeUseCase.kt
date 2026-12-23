@@ -63,14 +63,7 @@ class AssistChimeUseCase @VisibleForTesting constructor(
         }
         val played = withTimeoutOrNull(CHIME_TIMEOUT) { playChime() }
         if (played == null) Timber.w("Listening chime did not finish within $CHIME_TIMEOUT")
-        VoiceSessionRecord.set(
-            "chime",
-            when (played) {
-                true -> "played"
-                false -> "failed"
-                null -> "timed_out"
-            },
-        )
+        VoiceSessionRecord.set("chime", if (played == true) "played" else "failed")
     }
 
     /** Returns whether the chime played to its end. */
