@@ -35,6 +35,13 @@ private val LINK_TIMEOUT = 4.seconds
 private val ROUTE_TIMEOUT = 2.seconds
 private val POLL_INTERVAL = 50.milliseconds
 
+/**
+ * How long to wait before answering the headset a second time when the first answer is refused.
+ * Android's headset service refuses the first answer after a session that was not closed properly
+ * and asks the caller to try again.
+ */
+private val RETRY_DELAY = 300.milliseconds
+
 /** The headset reports the route slightly before audio flows. */
 private val SETTLE_DELAY = 200.milliseconds
 
@@ -261,6 +268,9 @@ private class HeadsetVoiceSession(private val context: Context, private val addr
     private var started = false
     private var closed = false
 
+    /** The first answer was refused; [awaitLink] answers once more after [RETRY_DELAY]. */
+    private var retryPending = false
+
     fun start() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
             PackageManager.PERMISSION_GRANTED
@@ -280,8 +290,17 @@ private class HeadsetVoiceSession(private val context: Context, private val addr
 
     /** Returns whether the device's audio link came up; false when it did not take the session. */
     suspend fun awaitLink(): Boolean {
-        while (pending || started) {
+        while (pending || started || retryPending) {
             if (started && isAudioConnected()) return true
+            if (retryPending) {
+                delay(RETRY_DELAY)
+                retryPending = false
+                val hs = headset
+                val dev = device
+                if (closed || hs == null || dev == null) return false
+                answer(hs, dev)
+                continue
+            }
             delay(POLL_INTERVAL)
         }
         return false
@@ -290,6 +309,7 @@ private class HeadsetVoiceSession(private val context: Context, private val addr
     fun close() {
         closed = true
         pending = false
+        retryPending = false
         val hs = headset
         val dev = device
         if (started && hs != null && dev != null) {
@@ -327,14 +347,27 @@ private class HeadsetVoiceSession(private val context: Context, private val addr
     private fun startOn(hs: BluetoothHeadset) {
         pending = false
         try {
-            // The device that asked is the one the audio system offers for calls
-            val dev = hs.connectedDevices.firstOrNull { it.address == address } ?: return
+            // The device that asked is the one the audio system offers for calls. Newer Android versions
+            // may hide that address from the app; then the only connected headset is the one that asked.
+            val connected = hs.connectedDevices
+            val dev = connected.firstOrNull { it.address == address } ?: connected.singleOrNull() ?: return
             device = dev
-            started = hs.startVoiceRecognition(dev)
-            Timber.d("Voice recognition started on the headset: $started")
+            if (!answer(hs, dev)) retryPending = true
         } catch (e: SecurityException) {
             Timber.w(e, "Failed to start voice recognition on the headset")
         }
+    }
+
+    /** Answers the device's voice request; returns whether it was accepted. */
+    private fun answer(hs: BluetoothHeadset, dev: BluetoothDevice): Boolean {
+        started = try {
+            hs.startVoiceRecognition(dev)
+        } catch (e: SecurityException) {
+            Timber.w(e, "Failed to start voice recognition on the headset")
+            false
+        }
+        Timber.d("Voice recognition started on the headset: $started")
+        return started
     }
 
     private fun isAudioConnected(): Boolean = try {

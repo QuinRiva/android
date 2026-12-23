@@ -260,6 +260,79 @@ class BluetoothVoiceRouteTest {
     }
 
     @Test
+    fun `Given the audio system hides the headset address when acquiring then the only connected headset is answered`() = runTest(mainDispatcherRule.testDispatcher) {
+        val hidden = mockk<AudioDeviceInfo> {
+            every { type } returns AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            every { productName } returns "earbuds"
+            every { address } returns ""
+        }
+        every { audioManager.availableCommunicationDevices } returns listOf(hidden)
+        every { audioManager.setCommunicationDevice(hidden) } answers {
+            communicationDevice = hidden
+            true
+        }
+        every { headset.connectedDevices } returns listOf(device)
+        BluetoothVoiceRoute.arm()
+        BluetoothVoiceRoute.acquire(context)
+
+        verify { headset.startVoiceRecognition(device) }
+        audioConnected = true
+        BluetoothVoiceRoute.awaitReady()
+
+        assertTrue(BluetoothVoiceRoute.routed)
+    }
+
+    @Test
+    fun `Given the address matches no headset and several are connected when acquiring then none is answered`() = runTest(mainDispatcherRule.testDispatcher) {
+        val unknown = mockk<AudioDeviceInfo> {
+            every { type } returns AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+            every { productName } returns "earbuds"
+            every { address } returns ""
+        }
+        every { audioManager.availableCommunicationDevices } returns listOf(unknown)
+        BluetoothVoiceRoute.arm()
+        BluetoothVoiceRoute.acquire(context)
+
+        BluetoothVoiceRoute.awaitReady()
+
+        verify(exactly = 0) { headset.startVoiceRecognition(any()) }
+        assertFalse(BluetoothVoiceRoute.active)
+    }
+
+    @Test
+    fun `Given the headset refuses the first answer when waiting then it is answered once more and routed`() = runTest(mainDispatcherRule.testDispatcher) {
+        every { headset.startVoiceRecognition(device) } returnsMany listOf(false, true)
+        BluetoothVoiceRoute.arm()
+        BluetoothVoiceRoute.acquire(context)
+        verify(exactly = 1) { headset.startVoiceRecognition(device) }
+
+        val waiting = launch { BluetoothVoiceRoute.awaitReady() }
+        advanceTimeBy(200.milliseconds)
+        verify(exactly = 1) { headset.startVoiceRecognition(device) }
+        advanceTimeBy(200.milliseconds)
+        verify(exactly = 2) { headset.startVoiceRecognition(device) }
+
+        audioConnected = true
+        advanceUntilIdle()
+
+        assertTrue(waiting.isCompleted)
+        assertTrue(BluetoothVoiceRoute.routed)
+    }
+
+    @Test
+    fun `Given the headset refuses both answers when waiting then the phone is used after one retry`() = runTest(mainDispatcherRule.testDispatcher) {
+        voiceRecognitionAccepted = false
+        BluetoothVoiceRoute.arm()
+        BluetoothVoiceRoute.acquire(context)
+
+        BluetoothVoiceRoute.awaitReady()
+
+        verify(exactly = 2) { headset.startVoiceRecognition(device) }
+        assertFalse(BluetoothVoiceRoute.active)
+        verify(exactly = 0) { audioManager.setCommunicationDevice(any()) }
+    }
+
+    @Test
     fun `Given a long reply when the fallback delay passes then the session is kept until the reply ends`() = runTest {
         BluetoothVoiceRoute.arm()
         BluetoothVoiceRoute.acquire(context)
