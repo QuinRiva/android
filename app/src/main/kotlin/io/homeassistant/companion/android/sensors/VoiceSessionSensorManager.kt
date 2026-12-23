@@ -37,6 +37,9 @@ class VoiceSessionSensorManager @Inject constructor(
         )
     }
 
+    /** The record last handed to [onSensorUpdated], to force a send when only its attributes changed. */
+    private var lastReported: VoiceSessionRecord.Snapshot? = null
+
     override val name: Int
         get() = commonR.string.sensor_name_voice_session
 
@@ -47,11 +50,15 @@ class VoiceSessionSensorManager @Inject constructor(
     override suspend fun requestSensorUpdate() {
         if (!isEnabled(lastVoiceSession)) return
         val snapshot = VoiceSessionRecord.read(applicationContext) ?: return
+        // The app sends a sensor only when its state or icon changed; a new session with the same
+        // outcome, or the close adding closed_by to the same session, changes only the attributes
         onSensorUpdated(
             lastVoiceSession,
             snapshot.state,
             lastVoiceSession.statelessIcon,
             snapshot.attributes,
+            forceUpdate = snapshot != lastReported,
         )
+        lastReported = snapshot
     }
 }

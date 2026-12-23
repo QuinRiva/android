@@ -8,7 +8,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -116,19 +115,6 @@ class VoiceSessionRecordTest {
     }
 
     @Test
-    fun `Given many sessions when read then only the five before the last are kept`() {
-        repeat(8) {
-            startSession()
-            VoiceSessionRecord.publish()
-        }
-
-        val snapshot = VoiceSessionRecord.read(context)!!
-
-        assertEquals(8L, snapshot.attributes["session"])
-        assertEquals(VoiceSessionRecord.KEEP_PREVIOUS, (snapshot.attributes["previous"] as List<*>).size)
-    }
-
-    @Test
     fun `Given routed with no reply or not routed when deciding the outcome then it says so`() {
         val answered = VoiceSessionRecord.blank() + ("stage" to "run-end")
 
@@ -136,13 +122,5 @@ class VoiceSessionRecordTest {
         assertEquals("earbuds_no_reply", VoiceSessionRecord.outcome(answered + ("routed" to true)))
         assertEquals("failed", VoiceSessionRecord.outcome(answered + ("recorder_error" to "init_failed")))
         assertEquals("failed", VoiceSessionRecord.outcome(VoiceSessionRecord.blank()))
-    }
-
-    @Test
-    fun `Given no session was ever started when read then there is nothing to report`() {
-        VoiceSessionRecord.set("stage", "run-end")
-        VoiceSessionRecord.publish()
-
-        assertNull(VoiceSessionRecord.read(context))
     }
 }

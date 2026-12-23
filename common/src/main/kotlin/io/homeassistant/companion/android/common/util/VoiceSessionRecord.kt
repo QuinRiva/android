@@ -25,7 +25,6 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import timber.log.Timber
 
 private const val PREFS = "house_voice_session"
 private const val KEY_COUNTER = "counter"
@@ -166,11 +165,7 @@ object VoiceSessionRecord {
         } ?: return
         val (context, json) = pending
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putString(KEY_CURRENT, json) }
-        try {
-            context.sendBroadcast(Intent(SensorReceiverBase.ACTION_UPDATE_SENSORS).setPackage(context.packageName))
-        } catch (e: SecurityException) {
-            Timber.w(e, "Failed to request a sensor update for the voice session")
-        }
+        context.sendBroadcast(Intent(SensorReceiverBase.ACTION_UPDATE_SENSORS).setPackage(context.packageName))
     }
 
     /** The last stored session with the ones before it, or null when there has been none. */
@@ -178,7 +173,7 @@ object VoiceSessionRecord {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val history = readHistory(prefs)
         val stored = prefs.getString(KEY_CURRENT, null) ?: history.firstOrNull()
-        val session = stored?.let { json -> runCatching { sessionFromJson(json) }.getOrNull() }
+        val session = stored?.let { sessionFromJson(it) }
         return session?.let {
             Snapshot(outcome(it), it + (PREVIOUS to history.filter { entry -> entry != stored }))
         }
@@ -218,6 +213,7 @@ object VoiceSessionRecord {
 /** A call-audio device as the session record lists it: its type constant, then its name. */
 fun AudioDeviceInfo.recordName(): String = "${typeName(type)} $productName"
 
+// Read when the Assist screen opens: a history an older build stored differently must not stop it opening
 private fun readHistory(prefs: SharedPreferences): List<String> = runCatching {
     Json.parseToJsonElement(prefs.getString(KEY_PREVIOUS, null) ?: "[]").jsonArray.map { it.jsonPrimitive.content }
 }.getOrDefault(emptyList())
