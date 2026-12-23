@@ -76,6 +76,7 @@ object BluetoothVoiceRoute {
     private val releaseRunnable = Runnable { release(releaseReason) }
 
     private var audioManager: AudioManager? = null
+    @SuppressLint("StaticFieldLeak") // It holds the application context only
     private var headsetSession: HeadsetVoiceSession? = null
     private var communicationDeviceSet = false
     private var captureDone = false
@@ -119,6 +120,7 @@ object BluetoothVoiceRoute {
      * recognition session again, and both links fail. [awaitReady] selects it once the link is up.
      */
     @MainThread
+    @SuppressLint("NewApi") // sco is only found on Android 12 and later
     fun acquire(context: Context) {
         // A session still winding down (reply delay or fallback timer) must not swallow this one
         release("new_session")
@@ -281,6 +283,9 @@ private class HeadsetVoiceSession(private val context: Context, private val addr
     /** The first answer was refused; [awaitLink] answers once more after [RETRY_DELAY]. */
     private var retryPending = false
 
+    /** Whether the device may still take the session. */
+    private val waiting get() = pending || started || retryPending
+
     fun start() {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) !=
             PackageManager.PERMISSION_GRANTED
@@ -301,7 +306,7 @@ private class HeadsetVoiceSession(private val context: Context, private val addr
     /** Returns whether the device's audio link came up; false when it did not take the session. */
     suspend fun awaitLink(): Boolean {
         var linked = false
-        while (!linked && (pending || started || retryPending)) {
+        while (!linked && waiting) {
             if (started && isAudioConnected()) {
                 linked = true
             } else if (retryPending) {

@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
+import android.os.Build
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
@@ -104,7 +105,8 @@ object VoiceSessionRecord {
         val app = context.applicationContext
         set("closed_by", "new_launch", once = true)
         publish()
-        val btPermission = ContextCompat.checkSelfPermission(app, Manifest.permission.BLUETOOTH_CONNECT) ==
+        val btPermission = SdkVersion.isAtLeast(Build.VERSION_CODES.S) &&
+            ContextCompat.checkSelfPermission(app, Manifest.permission.BLUETOOTH_CONNECT) ==
             PackageManager.PERMISSION_GRANTED
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         synchronized(lock) {
