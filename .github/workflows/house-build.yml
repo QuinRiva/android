@@ -1,0 +1,118 @@
+# House build of HA Earbuds (see HOUSE.md). Builds the minimal release under our own application
+# id, signs it with the house key and attaches the APK to a prerelease named for the run.
+name: House build
+
+on: # yamllint disable-line rule:truthy
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - "house/**"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  APPLICATION_ID: io.homeassistant.companion.android.minimal.earbuds
+  APP_NAME: HA Earbuds
+  # The house signing certificate (HOUSE.md). A build signed by anything else fails here.
+  HOUSE_CERT_SHA256: 791c49768ab94eadc97bb5cbf4d56c5e0ffce62dd859b776ed99c78ee55cca37
+
+jobs:
+  house_build:
+    name: Build, sign and publish HA Earbuds
+    runs-on: ubuntu-latest
+    if: github.repository == 'QuinRiva/android'
+    permissions:
+      contents: write # To create the prerelease that carries the APK
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The version name is computed from the tags
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-build-env
+        with:
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Mock Google services and restore the keystore
+        shell: bash
+        env:
+          HOUSE_KEYSTORE_FILE: ${{ secrets.HOUSE_KEYSTORE_FILE }}
+        run: |
+          set -euo pipefail
+          cp .github/house-google-services.json app/google-services.json
+          printf '%s' "$HOUSE_KEYSTORE_FILE" | base64 --decode > "$RUNNER_TEMP/house-signing.p12"
+
+      - name: Build the minimal release
+        uses: ./.github/actions/monitor-resources
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/house-signing.p12
+          KEYSTORE_PASSWORD: ${{ secrets.HOUSE_KEYSTORE_PASSWORD }}
+          KEYSTORE_ALIAS: ${{ secrets.HOUSE_KEYSTORE_ALIAS }}
+          KEYSTORE_ALIAS_PASSWORD: ${{ secrets.HOUSE_KEYSTORE_ALIAS_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        with:
+          run: ./gradlew :app:assembleMinimalRelease -PhouseReleaseIdSuffix=.earbuds
+
+      - name: Check the id, name, version and signature
+        id: apk
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -f "$RUNNER_TEMP/house-signing.p12"
+          apk=app/build/outputs/apk/minimal/release/app-minimal-release.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          badging=$("$tools/aapt2" dump badging "$apk")
+          id=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$badging")
+          code=$(sed -n "s/^package: .* versionCode='\([^']*\)'.*/\1/p" <<<"$badging")
+          version=$(sed -n "s/^package: .* versionName='\([^']*\)'.*/\1/p" <<<"$badging")
+          label=$(sed -n "s/^application-label:'\([^']*\)'.*/\1/p" <<<"$badging")
+          cert=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+          echo "Application id: $id"
+          echo "Name:           $label"
+          echo "Version:        $version (code $code)"
+          echo "Certificate:    SHA-256 $cert"
+          [ "$id" = "$APPLICATION_ID" ] || { echo "::error::application id is $id, expected $APPLICATION_ID"; exit 1; }
+          [ "$label" = "$APP_NAME" ] || { echo "::error::name is $label, expected $APP_NAME"; exit 1; }
+          [ "$cert" = "$HOUSE_CERT_SHA256" ] || { echo "::error::signed with $cert, not the house key"; exit 1; }
+          name="ha-earbuds-${GITHUB_RUN_NUMBER}.apk"
+          cp "$apk" "$RUNNER_TEMP/$name"
+          {
+            echo "path=$RUNNER_TEMP/$name"
+            echo "version=$version"
+            echo "code=$code"
+            echo "cert=$cert"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Archive the APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ha-earbuds-${{ github.run_number }}
+          path: ${{ steps.apk.outputs.path }}
+
+      - name: Publish a prerelease for the run
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.apk.outputs.path }}
+          VERSION: ${{ steps.apk.outputs.version }}
+          CODE: ${{ steps.apk.outputs.code }}
+          CERT: ${{ steps.apk.outputs.cert }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="house-build-${GITHUB_RUN_NUMBER}"
+          notes=$(printf '%s\n' \
+            "HA Earbuds, house build ${GITHUB_RUN_NUMBER}, from \`${BRANCH}\` at ${GITHUB_SHA}." \
+            "" \
+            "- Application id: \`${APPLICATION_ID}\`" \
+            "- Version: ${VERSION} (code ${CODE})" \
+            "- Signing certificate SHA-256: \`${CERT}\`" \
+            "" \
+            "Not an official Home Assistant release. See HOUSE.md.")
+          gh release create "$tag" "$APK" -R "$GITHUB_REPOSITORY" --prerelease \
+            --target "$GITHUB_SHA" --title "HA Earbuds build ${GITHUB_RUN_NUMBER} (${BRANCH})" --notes "$notes"
