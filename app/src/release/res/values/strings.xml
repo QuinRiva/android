@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- House build: a name that tells this copy from the Play Store app in the launcher and the assistant picker. -->
+<resources>
+    <string name="app_name" translatable="false">HA Earbuds</string>
+</resources>
