@@ -1,3 +1,7 @@
+> **House fork.** This is `QuinRiva/android`, Carl's house build, not the makers' repository.
+> Read `HOUSE.md` first: no agent touches `home-assistant/android` in any way, and every `gh`
+> call here names `-R QuinRiva/android`.
+
 # Home Assistant Companion for Android Agent Guide
 
 You are helping develop the Home Assistant Companion for Android, the official Android app for the Home Assistant home automation platform. The app centers around a WebView for Home Assistant's frontend, enhanced with native features like background sensors, notifications, widgets, Wear OS, and Android Automotive. The project is entirely written in Kotlin and must stay that way.
