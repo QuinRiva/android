@@ -20,6 +20,9 @@ private const val APPLICATION_ID = "io.homeassistant.companion.android"
  *
  * The application's `versionCode` can be set via the `VERSION_CODE` environment variable.
  *
+ * The `houseReleaseIdSuffix` Gradle property adds an application id suffix to the `release` build
+ * type (the house build of QuinRiva/android uses `.earbuds`); a build without it is unchanged.
+ *
  * The `debugExtraResDir` Gradle property adds a resource directory to the `debug` build type only.
  * The E2E workflow uses it to build in the trust anchor of its per-run mTLS CA
  * (see `.github/e2e/mtls/`); a build without the property is unchanged.
@@ -80,6 +83,10 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                         isDebuggable = false
                         isJniDebuggable = false
                         signingConfig = signingConfigs.getByName("release")
+                        // House build: an application id of our own, so it installs beside the store apps
+                        project.findProperty("houseReleaseIdSuffix")?.toString()?.takeIf { it.isNotBlank() }?.let {
+                            applicationIdSuffix = it
+                        }
                     }
                 }
 
