@@ -72,7 +72,8 @@ private val RELEASE_AFTER_REPLY = 800.milliseconds
  */
 object BluetoothVoiceRoute {
     private val handler by lazy { Handler(Looper.getMainLooper()) }
-    private val releaseRunnable = Runnable { release() }
+    private var releaseReason = "released"
+    private val releaseRunnable = Runnable { release(releaseReason) }
 
     private var audioManager: AudioManager? = null
     private var headsetSession: HeadsetVoiceSession? = null
@@ -108,7 +109,7 @@ object BluetoothVoiceRoute {
     @MainThread
     fun disarm() {
         armed = false
-        release()
+        release("disarm")
     }
 
     /**
@@ -120,10 +121,14 @@ object BluetoothVoiceRoute {
     @MainThread
     fun acquire(context: Context) {
         // A session still winding down (reply delay or fallback timer) must not swallow this one
-        release()
+        release("new_session")
         val am = context.getSystemService<AudioManager>()
+        if (am != null && SdkVersion.isAtLeast(Build.VERSION_CODES.S)) {
+            VoiceSessionRecord.set("devices", am.availableCommunicationDevices.map { it.recordName() })
+        }
         val sco = if (armed && am != null && SdkVersion.isAtLeast(Build.VERSION_CODES.S)) am.scoDevice() else null
         if (sco == null) return
+        VoiceSessionRecord.set("chosen", sco.productName.toString())
         audioManager = am
         captureDone = false
         decided = CompletableDeferred()
@@ -151,17 +156,19 @@ object BluetoothVoiceRoute {
                 // watch closed its assistant) or its link did not come up. Selecting the device now
                 // would start a call link the device did not ask for: use the phone instead.
                 Timber.d("No audio link from the headset, using the phone")
-                release()
+                release("no_link")
                 return@withContext
             }
+            VoiceSessionRecord.markMs("link_ms", once = true)
             selectCommunicationDevice(am)
             val ready = withTimeoutOrNull(ROUTE_TIMEOUT) { am.awaitScoRoute() } == true
             if (headsetSession !== session) return@withContext
             routed = ready
+            if (ready) VoiceSessionRecord.set("routed", true)
             decided.complete(Unit)
             if (!ready) {
                 Timber.w("Bluetooth audio route did not come up, using the phone")
-                release()
+                release("no_route")
             }
         }
     }
@@ -184,7 +191,7 @@ object BluetoothVoiceRoute {
         handler.post {
             if (active) {
                 captureDone = true
-                releaseAfter(RELEASE_FALLBACK)
+                releaseAfter(RELEASE_FALLBACK, "fallback")
             }
         }
     }
@@ -202,12 +209,12 @@ object BluetoothVoiceRoute {
      */
     @MainThread
     fun replyFinished() {
-        if (active && captureDone) releaseAfter(RELEASE_AFTER_REPLY)
+        if (active && captureDone) releaseAfter(RELEASE_AFTER_REPLY, "reply")
     }
 
-    /** Ends the routed session and restores normal audio routing. */
+    /** Ends the routed session and restores normal audio routing; [reason] goes in the session record. */
     @MainThread
-    fun release() {
+    fun release(reason: String = "released") {
         // A release is only ever scheduled while active
         if (!active) return
         handler.removeCallbacks(releaseRunnable)
@@ -222,9 +229,12 @@ object BluetoothVoiceRoute {
         routed = false
         active = false
         decided.complete(Unit)
+        VoiceSessionRecord.set("released_by", reason)
+        VoiceSessionRecord.publish()
     }
 
-    private fun releaseAfter(delay: Duration) {
+    private fun releaseAfter(delay: Duration, reason: String) {
+        releaseReason = reason
         handler.removeCallbacks(releaseRunnable)
         handler.postDelayed(releaseRunnable, delay.inWholeMilliseconds)
     }
@@ -295,6 +305,7 @@ private class HeadsetVoiceSession(private val context: Context, private val addr
             if (retryPending) {
                 delay(RETRY_DELAY)
                 retryPending = false
+                VoiceSessionRecord.set("retried", true)
                 val hs = headset
                 val dev = device
                 if (closed || hs == null || dev == null) return false
@@ -367,6 +378,10 @@ private class HeadsetVoiceSession(private val context: Context, private val addr
             false
         }
         Timber.d("Voice recognition started on the headset: $started")
+        if (started) {
+            VoiceSessionRecord.set("answered", true)
+            VoiceSessionRecord.markMs("answer_ms", once = true)
+        }
         return started
     }
 

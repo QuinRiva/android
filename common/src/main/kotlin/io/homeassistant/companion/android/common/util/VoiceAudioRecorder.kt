@@ -166,6 +166,7 @@ class VoiceAudioRecorder(
 
         if (recorder.state != AudioRecord.STATE_INITIALIZED) {
             recorder.release()
+            VoiceSessionRecord.set("recorder_error", "init_failed")
             throw VoiceRecordingException("AudioRecord failed to initialize")
         }
 
@@ -211,7 +212,10 @@ class VoiceAudioRecorder(
                     collector.emit(output)
                 }
 
-                readResult < 0 -> throw VoiceRecordingException("AudioRecord read error: $readResult")
+                readResult < 0 -> {
+                    VoiceSessionRecord.set("recorder_error", "read_error_$readResult")
+                    throw VoiceRecordingException("AudioRecord read error: $readResult")
+                }
             }
         }
     }
@@ -254,6 +258,7 @@ private class RecordingSession {
 private fun createVoiceAudioRecord(): AudioRecord {
     // VOICE_COMMUNICATION follows the communication device, a Bluetooth hands-free device when routed
     val source = if (BluetoothVoiceRoute.routed) AudioSource.VOICE_COMMUNICATION else VOICE_AUDIO_SOURCE
+    VoiceSessionRecord.set("source", if (source == AudioSource.VOICE_COMMUNICATION) "voice_communication" else "mic")
     try {
         val recorder = createAudioRecord(sampleRate = VOICE_SAMPLE_RATE, chunkSize = READ_CHUNK_SIZE, source = source)
         if (recorder.state == AudioRecord.STATE_INITIALIZED) return recorder

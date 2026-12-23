@@ -86,6 +86,7 @@ class AudioUrlPlayer @VisibleForTesting constructor(
             // A reply player can be created before the Bluetooth route is decided; its audio type depends on it
             if (isAssistant) BluetoothVoiceRoute.awaitDecision()
             if (!canPlayMusic(isAssistant)) {
+                if (isAssistant) VoiceSessionRecord.set("reply", "blocked_by_volume")
                 close()
                 return@callbackFlow
             }
@@ -109,7 +110,10 @@ class AudioUrlPlayer @VisibleForTesting constructor(
                                         trySend(PlaybackState.READY)
                                         request = requestFocus(isAssistant)
                                         play()
-                                        if (isAssistant) BluetoothVoiceRoute.replyStarted()
+                                        if (isAssistant) {
+                                            BluetoothVoiceRoute.replyStarted()
+                                            VoiceSessionRecord.set("reply", "started")
+                                        }
                                         trySend(PlaybackState.PLAYING)
                                     }
                                 }
@@ -122,6 +126,7 @@ class AudioUrlPlayer @VisibleForTesting constructor(
 
                                 Player.STATE_ENDED -> {
                                     Timber.d("Stream playback ended")
+                                    if (isAssistant) VoiceSessionRecord.set("reply", "finished")
                                     BluetoothVoiceRoute.replyFinished()
                                     trySend(PlaybackState.STOP_PLAYING)
                                 }
@@ -136,6 +141,7 @@ class AudioUrlPlayer @VisibleForTesting constructor(
                             val isStreamEnded = hasEofException(error)
                             if (isStreamEnded) {
                                 Timber.d("Stream ended - no more data from server")
+                                if (isAssistant) VoiceSessionRecord.set("reply", "finished")
                                 trySend(PlaybackState.STOP_PLAYING)
                             } else {
                                 Timber.e(error, "ExoPlayer encountered error")
